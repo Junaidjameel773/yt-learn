@@ -25,7 +25,7 @@ or call the API directly from your own scripts.
 
 | Feature | Description | Status |
 | --- | --- | --- |
-| Video and playlist input | Accept a video or playlist URL and resolve all video IDs | In progress |
+| Video and playlist input | Accept a video or playlist URL and resolve all video IDs | Available |
 | Transcript fetching | Download and cache transcripts, with language selection | In progress |
 | Video summaries | Concise summary and key points per video | Planned |
 | Playlist summaries | Combined course-level summary across a whole playlist | Planned |
@@ -88,7 +88,7 @@ All settings are read from environment variables (or a `.env` file).
 | Method | Path | Description | Status |
 | --- | --- | --- | --- |
 | `GET` | `/health` | Service health and version | Available |
-| `POST` | `/videos/resolve` | Resolve a video or playlist URL to video IDs | Planned |
+| `POST` | `/videos/resolve` | Resolve a video or playlist URL to video IDs | Available |
 | `GET` | `/videos/{video_id}/transcript` | Fetch the transcript for a video | Planned |
 | `POST` | `/summaries` | Summarize a video or playlist | Planned |
 | `POST` | `/quizzes` | Generate a quiz | Planned |
@@ -101,7 +101,15 @@ Example:
 ```bash
 curl http://localhost:8000/health
 # {"status":"ok","version":"0.0.1"}
+
+curl -X POST http://localhost:8000/videos/resolve \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "https://www.youtube.com/playlist?list=PL..."}'
+# {"videos":[{"video_id":"...","title":"..."}, ...]}
 ```
+
+A URL with both a video and a `list=` parameter resolves the whole playlist. Invalid URLs
+return `422`; private, deleted, or missing videos and playlists return `404`.
 
 ## Development
 
