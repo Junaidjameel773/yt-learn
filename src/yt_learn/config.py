@@ -4,6 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,8 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     # JSON list in env, e.g. TRANSCRIPT_LANGUAGES='["de", "en"]'. Tried in order.
     transcript_languages: list[str] = ["en"]
+    # Max characters per transcript chunk sent to the LLM.
+    chunk_chars: int = Field(default=12_000, gt=0)
     api_url: str = "http://localhost:8000"
 
 
