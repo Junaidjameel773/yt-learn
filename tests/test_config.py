@@ -13,6 +13,7 @@ ENV_VARS = [
     "DATA_DIR",
     "API_URL",
     "TRANSCRIPT_LANGUAGES",
+    "CHUNK_CHARS",
 ]
 
 
@@ -32,6 +33,7 @@ def test_defaults() -> None:
     assert s.data_dir == Path("./data")
     assert s.api_url == "http://localhost:8000"
     assert s.transcript_languages == ["en"]
+    assert s.chunk_chars == 12_000
 
 
 def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:

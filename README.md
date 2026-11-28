@@ -80,6 +80,7 @@ All settings are read from environment variables (or a `.env` file).
 | `LLM_MODEL` | Optional model override for the selected provider | provider default |
 | `DATA_DIR` | Directory for cached transcripts and exports | `./data` |
 | `TRANSCRIPT_LANGUAGES` | Preferred transcript languages as a JSON list, tried in order | `["en"]` |
+| `CHUNK_CHARS` | Max characters per transcript chunk sent to the LLM | `12000` |
 | `API_URL` | Base URL the Streamlit UI uses to reach the API | `http://localhost:8000` |
 
 ## API

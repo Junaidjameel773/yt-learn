@@ -20,6 +20,37 @@ class Segment:
     duration: float
 
 
+@dataclass(frozen=True)
+class Chunk:
+    text: str
+    start: float  # start time in seconds of the chunk's first segment
+
+
+def chunk_transcript(segments: Iterable[Segment], max_chars: int | None = None) -> list[Chunk]:
+    """Group segments into chunks whose text is at most `max_chars` long.
+
+    Segment texts are joined with a single space and never split, so a segment longer than
+    `max_chars` becomes a chunk of its own. `max_chars` defaults to the `CHUNK_CHARS` setting.
+    """
+    budget = max_chars or get_settings().chunk_chars
+    chunks: list[Chunk] = []
+    texts: list[str] = []
+    start = 0.0
+    size = 0
+    for seg in segments:
+        added = len(seg.text) + (1 if texts else 0)
+        if texts and size + added > budget:
+            chunks.append(Chunk(" ".join(texts), start))
+            texts, size, added = [], 0, len(seg.text)
+        if not texts:
+            start = seg.start
+        texts.append(seg.text)
+        size += added
+    if texts:
+        chunks.append(Chunk(" ".join(texts), start))
+    return chunks
+
+
 class TranscriptUnavailable(Exception):
     """No transcript could be fetched for a video."""
 
