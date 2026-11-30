@@ -6,6 +6,7 @@ from yt_dlp.utils import DownloadError
 from yt_learn import __version__
 from yt_learn.api import app
 from yt_learn.playlists import PlaylistVideo, VideoInfo, VideoUnavailable
+from yt_learn.transcripts import Segment, TranscriptUnavailable
 
 client = TestClient(app)
 
@@ -65,3 +66,40 @@ def test_resolve_missing_playlist_is_404(playlist) -> None:
     playlist.side_effect = DownloadError("The playlist does not exist")
     url = "https://www.youtube.com/playlist?list=PLnope"
     assert client.post("/videos/resolve", json={"url": url}).status_code == 404
+
+
+@patch("yt_learn.api.fetch_transcript")
+def test_transcript_default_languages(fetch) -> None:
+    fetch.return_value = [Segment("Hello", 0.0, 1.5), Segment("world", 1.5, 2.0)]
+    response = client.get(f"/videos/{VID}/transcript")
+    assert response.status_code == 200
+    assert response.json() == {
+        "video_id": VID,
+        "segments": [
+            {"text": "Hello", "start": 0.0, "duration": 1.5},
+            {"text": "world", "start": 1.5, "duration": 2.0},
+        ],
+    }
+    fetch.assert_called_once_with(VID, None)
+
+
+@patch("yt_learn.api.fetch_transcript")
+def test_transcript_lang_param(fetch) -> None:
+    fetch.return_value = []
+    assert client.get(f"/videos/{VID}/transcript?lang=de").status_code == 200
+    fetch.assert_called_once_with(VID, ["de"])
+
+
+@patch("yt_learn.api.fetch_transcript")
+def test_transcript_unavailable_is_404(fetch) -> None:
+    fetch.side_effect = TranscriptUnavailable(VID, "NoTranscriptFound")
+    response = client.get(f"/videos/{VID}/transcript")
+    assert response.status_code == 404
+    assert "NoTranscriptFound" in response.json()["detail"]
+
+
+@patch("yt_learn.api.fetch_transcript")
+def test_transcript_invalid_input_is_422(fetch) -> None:
+    assert client.get("/videos/short/transcript").status_code == 422
+    assert client.get(f"/videos/{VID}/transcript?lang=").status_code == 422
+    fetch.assert_not_called()
