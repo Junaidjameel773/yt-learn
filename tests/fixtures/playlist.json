@@ -1,0 +1,12 @@
+{
+  "_type": "playlist",
+  "id": "PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG",
+  "entries": [
+    {"id": "aaaaaaaaaaa", "title": "Intro", "duration": 120.0},
+    {"id": "bbbbbbbbbbb", "title": "[Private video]", "duration": null},
+    {"id": "ccccccccccc", "title": "Part 2", "duration": null},
+    {"id": "ddddddddddd", "title": "[Deleted video]", "duration": null},
+    null,
+    {"id": "eeeeeeeeeee", "title": "Outro", "duration": 60}
+  ]
+}

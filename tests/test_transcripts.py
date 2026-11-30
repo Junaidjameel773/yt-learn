@@ -1,5 +1,4 @@
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,19 +22,11 @@ from yt_learn.transcripts import (
 VID = "dQw4w9WgXcQ"
 
 
-@pytest.fixture(autouse=True)
-def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    get_settings.cache_clear()
-    yield tmp_path
-    get_settings.cache_clear()
-
-
-def _fetched() -> FetchedTranscript:
+@pytest.fixture
+def fetched(transcript_segments: list[Segment]) -> FetchedTranscript:
     return FetchedTranscript(
         snippets=[
-            FetchedTranscriptSnippet(text="hello", start=0.0, duration=1.5),
-            FetchedTranscriptSnippet(text="world", start=1.5, duration=2.0),
+            FetchedTranscriptSnippet(s.text, s.start, s.duration) for s in transcript_segments
         ],
         video_id=VID,
         language="English",
@@ -45,27 +36,24 @@ def _fetched() -> FetchedTranscript:
 
 
 @patch("yt_learn.transcripts.YouTubeTranscriptApi")
-def test_fetch_returns_segments(api) -> None:
-    api.return_value.fetch.return_value = _fetched()
-    assert fetch_transcript(VID, ["de", "en"]) == [
-        Segment("hello", 0.0, 1.5),
-        Segment("world", 1.5, 2.0),
-    ]
+def test_fetch_returns_segments(api, fetched, transcript_segments) -> None:
+    api.return_value.fetch.return_value = fetched
+    assert fetch_transcript(VID, ["de", "en"]) == transcript_segments
     api.return_value.fetch.assert_called_once_with(VID, languages=["de", "en"])
 
 
 @patch("yt_learn.transcripts.YouTubeTranscriptApi")
-def test_default_languages_from_settings(api, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_languages_from_settings(api, fetched, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TRANSCRIPT_LANGUAGES", '["fr", "en"]')
     get_settings.cache_clear()
-    api.return_value.fetch.return_value = _fetched()
+    api.return_value.fetch.return_value = fetched
     fetch_transcript(VID)
     api.return_value.fetch.assert_called_once_with(VID, languages=["fr", "en"])
 
 
 @patch("yt_learn.transcripts.YouTubeTranscriptApi")
-def test_second_fetch_uses_cache(api, data_dir: Path) -> None:
-    api.return_value.fetch.return_value = _fetched()
+def test_second_fetch_uses_cache(api, fetched, data_dir: Path) -> None:
+    api.return_value.fetch.return_value = fetched
     first = fetch_transcript(VID, ["en"])
     assert (data_dir / "transcripts" / f"{VID}.json").is_file()
 
@@ -75,8 +63,8 @@ def test_second_fetch_uses_cache(api, data_dir: Path) -> None:
 
 
 @patch("yt_learn.transcripts.YouTubeTranscriptApi")
-def test_other_languages_refetch(api) -> None:
-    api.return_value.fetch.return_value = _fetched()
+def test_other_languages_refetch(api, fetched) -> None:
+    api.return_value.fetch.return_value = fetched
     fetch_transcript(VID, ["en"])
     fetch_transcript(VID, ["de"])
     assert api.return_value.fetch.call_count == 2
@@ -87,16 +75,15 @@ def test_other_languages_refetch(api) -> None:
     ["{not json", "[]", json.dumps({"languages": ["en"], "segments": [{"text": "x"}]})],
 )
 @patch("yt_learn.transcripts.YouTubeTranscriptApi")
-def test_corrupt_cache_is_refetched(api, data_dir: Path, content: str) -> None:
+def test_corrupt_cache_is_refetched(
+    api, fetched, transcript_segments, data_dir: Path, content: str
+) -> None:
     cache_file = data_dir / "transcripts" / f"{VID}.json"
     cache_file.parent.mkdir()
     cache_file.write_text(content)
-    api.return_value.fetch.return_value = _fetched()
+    api.return_value.fetch.return_value = fetched
 
-    assert fetch_transcript(VID, ["en"]) == [
-        Segment("hello", 0.0, 1.5),
-        Segment("world", 1.5, 2.0),
-    ]
+    assert fetch_transcript(VID, ["en"]) == transcript_segments
     api.return_value.fetch.assert_called_once()
     assert json.loads(cache_file.read_text())["languages"] == ["en"]
 
