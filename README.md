@@ -123,6 +123,7 @@ return `422`; private, deleted, or missing videos and playlists return `404`.
 ```bash
 uv sync                      # install dependencies
 uv run pytest                # run tests
+uv run pytest --cov=yt_learn # run tests with coverage (CI fails below 80%)
 uv run ruff check .          # lint
 uv run ruff format .         # format
 uv run ruff format --check . # verify formatting (as in CI)
