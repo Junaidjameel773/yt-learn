@@ -89,7 +89,7 @@ All settings are read from environment variables (or a `.env` file).
 | --- | --- | --- | --- |
 | `GET` | `/health` | Service health and version | Available |
 | `POST` | `/videos/resolve` | Resolve a video or playlist URL to video IDs | Available |
-| `GET` | `/videos/{video_id}/transcript` | Fetch the transcript for a video | Planned |
+| `GET` | `/videos/{video_id}/transcript` | Fetch the transcript for a video (optional `?lang=`) | Available |
 | `POST` | `/summaries` | Summarize a video or playlist | Planned |
 | `POST` | `/quizzes` | Generate a quiz | Planned |
 | `POST` | `/flashcards` | Generate flashcards | Planned |
@@ -107,6 +107,13 @@ curl -X POST http://localhost:8000/videos/resolve \
   -d '{"url": "https://www.youtube.com/playlist?list=PL..."}'
 # {"videos":[{"video_id":"...","title":"..."}, ...]}
 ```
+
+```bash
+curl 'http://localhost:8000/videos/dQw4w9WgXcQ/transcript?lang=en'
+# {"video_id":"dQw4w9WgXcQ","segments":[{"text":"...","start":0.0,"duration":1.5}, ...]}
+```
+
+Videos without a transcript in the requested language return `404`.
 
 A URL with both a video and a `list=` parameter resolves the whole playlist. Invalid URLs
 return `422`; private, deleted, or missing videos and playlists return `404`.
