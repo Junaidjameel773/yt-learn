@@ -15,24 +15,11 @@ from yt_learn.playlists import (
 
 PL = "PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG"
 
-FLAT_INFO = {
-    "_type": "playlist",
-    "id": PL,
-    "entries": [
-        {"id": "aaaaaaaaaaa", "title": "Intro", "duration": 120.0},
-        {"id": "bbbbbbbbbbb", "title": "[Private video]", "duration": None},
-        {"id": "ccccccccccc", "title": "Part 2", "duration": None},
-        {"id": "ddddddddddd", "title": "[Deleted video]", "duration": None},
-        None,
-        {"id": "eeeeeeeeeee", "title": "Outro", "duration": 60},
-    ],
-}
-
 
 @patch("yt_learn.playlists.YoutubeDL")
-def test_resolve_playlist(ydl_cls, caplog: pytest.LogCaptureFixture) -> None:
+def test_resolve_playlist(ydl_cls, playlist_info, caplog: pytest.LogCaptureFixture) -> None:
     ydl = ydl_cls.return_value.__enter__.return_value
-    ydl.extract_info.return_value = FLAT_INFO
+    ydl.extract_info.return_value = playlist_info
 
     with caplog.at_level(logging.INFO, logger="yt_learn.playlists"):
         videos = resolve_playlist(PL)
@@ -61,16 +48,9 @@ VID = "dQw4w9WgXcQ"
 
 
 @patch("yt_learn.playlists.YoutubeDL")
-def test_get_video_info(ydl_cls) -> None:
+def test_get_video_info(ydl_cls, video_info) -> None:
     ydl = ydl_cls.return_value.__enter__.return_value
-    ydl.extract_info.return_value = {
-        "id": VID,
-        "title": "Never Gonna Give You Up",
-        "channel": "Rick Astley",
-        "uploader": "RickAstleyVEVO",
-        "duration": 212,
-        "upload_date": "20091025",
-    }
+    ydl.extract_info.return_value = video_info
 
     assert get_video_info(VID) == VideoInfo(
         VID, "Never Gonna Give You Up", "Rick Astley", 212, date(2009, 10, 25)
