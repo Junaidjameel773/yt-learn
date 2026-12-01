@@ -33,7 +33,7 @@ or call the API directly from your own scripts.
 | Flashcards | Question/answer cards generated from the transcript | Planned |
 | Markdown export | Notes, summaries, and quizzes as a Markdown file | Planned |
 | Anki export | Flashcards as an importable `.apkg` deck | Planned |
-| Pluggable LLM providers | Switch between Gemini and OpenAI via configuration | Planned |
+| Pluggable LLM providers | Switch between Gemini and OpenAI via configuration | In progress (Gemini) |
 | Streamlit UI | Browser UI for the full workflow | Planned |
 
 ## Architecture
