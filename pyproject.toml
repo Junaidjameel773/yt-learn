@@ -8,6 +8,7 @@ authors = [{ name = "Junaid Jameel" }]
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    "google-genai>=3.6.1",
     "pydantic-settings>=2.4",
     "uvicorn[standard]>=0.30",
     "youtube-transcript-api>=1.2.5",
