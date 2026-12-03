@@ -43,3 +43,19 @@ Return:
 Videos:
 {videos}
 """
+
+GENERATE_QUIZ = """\
+Write a multiple-choice quiz for a student from these YouTube video summaries.
+
+Return questions: exactly {count} questions at {difficulty} difficulty, each with:
+- question: the question text
+- options: 4 possible answers, exactly one of them correct
+- answer: the 0-based index of the correct option in options
+- explanation: one or two sentences on why that answer is correct
+
+Ask about the ideas in the summaries, not about the videos themselves, and spread the
+questions across all the material.
+
+Summaries:
+{summaries}
+"""
