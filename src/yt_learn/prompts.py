@@ -27,3 +27,19 @@ Return:
 Part summaries:
 {summaries}
 """
+
+SUMMARIZE_PLAYLIST = """\
+These are summaries of the {count} videos in a YouTube playlist, numbered in playlist order.
+Write a course-level summary for a student working through the whole playlist.
+
+Return:
+- overview: a short paragraph (2-4 sentences) on what the playlist teaches as a whole
+- themes: the main themes that run across the videos, one short phrase each
+- one_liners: exactly {count} strings, one sentence per video on what it covers,
+  in playlist order (video 1 first)
+- learning_order: the video numbers (1 to {count}, each exactly once) in the order a
+  beginner should study them
+
+Videos:
+{videos}
+"""

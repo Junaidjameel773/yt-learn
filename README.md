@@ -28,7 +28,7 @@ or call the API directly from your own scripts.
 | Video and playlist input | Accept a video or playlist URL and resolve all video IDs | Available |
 | Transcript fetching | Download and cache transcripts, with language selection | In progress |
 | Video summaries | Concise summary and key points per video | In progress |
-| Playlist summaries | Combined course-level summary across a whole playlist | Planned |
+| Playlist summaries | Combined course-level summary across a whole playlist | In progress |
 | Quiz generation | Multiple-choice questions with answers and explanations | Planned |
 | Flashcards | Question/answer cards generated from the transcript | Planned |
 | Markdown export | Notes, summaries, and quizzes as a Markdown file | Planned |
