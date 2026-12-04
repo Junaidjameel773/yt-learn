@@ -30,7 +30,7 @@ or call the API directly from your own scripts.
 | Video summaries | Concise summary and key points per video | In progress |
 | Playlist summaries | Combined course-level summary across a whole playlist | In progress |
 | Quiz generation | Multiple-choice questions with answers and explanations | In progress |
-| Flashcards | Question/answer cards generated from the transcript | Planned |
+| Flashcards | Question/answer cards with source video and timestamp, duplicates removed | In progress |
 | Markdown export | Notes, summaries, and quizzes as a Markdown file | Planned |
 | Anki export | Flashcards as an importable `.apkg` deck | Planned |
 | Pluggable LLM providers | Switch between Gemini and OpenAI via configuration | Available |

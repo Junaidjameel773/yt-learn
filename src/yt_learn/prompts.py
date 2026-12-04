@@ -59,3 +59,19 @@ questions across all the material.
 Summaries:
 {summaries}
 """
+
+GENERATE_FLASHCARDS = """\
+Write study flashcards for a student from these YouTube video summaries.
+Each video is numbered, and each section line starts with its start time in seconds.
+
+Return cards: exactly {count} flashcards, each with:
+- front: a short question or term
+- back: the answer or definition, one or two sentences
+- video: the number of the video the card comes from
+- start: the start time in seconds of the section that covers it, from that video's sections
+
+Cover the most important ideas across all the videos, with no two cards asking the same thing.
+
+Videos:
+{videos}
+"""
