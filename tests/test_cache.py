@@ -82,6 +82,21 @@ def test_list_results_round_trip(fake_llm: FakeLLM) -> None:
     assert len(fake_llm.prompts) == 1
 
 
+def test_corrupt_entry_is_regenerated_and_overwritten(
+    fake_llm: FakeLLM, data_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake_llm.replies = [QUIZ, QUIZ]
+    generate_quiz([SUMMARY], count=1)
+    [entry] = (data_dir / "llm" / "quiz").glob("*.json")
+    entry.write_text("{truncated", encoding="utf-8")
+
+    assert generate_quiz([SUMMARY], count=1) == QUIZ
+    assert "Ignoring corrupt LLM cache" in caplog.text
+    assert Quiz.model_validate_json(entry.read_text(encoding="utf-8")) == QUIZ
+    assert generate_quiz([SUMMARY], count=1) == QUIZ
+    assert len(fake_llm.prompts) == 2
+
+
 def test_errors_are_not_cached(fake_llm: FakeLLM) -> None:
     fake_llm.replies = ["not json", "still not json", QUIZ]
 
