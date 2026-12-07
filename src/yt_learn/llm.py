@@ -1,14 +1,27 @@
-"""Generate text with the configured LLM provider."""
+"""Generate text with the configured LLM provider, and cache generated results on disk."""
+
+import functools
+import hashlib
+import inspect
+import json
+import logging
+from collections.abc import Callable
+from typing import TypeVar, get_type_hints
 
 import openai
 from google import genai
 from google.genai import types
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic_core import to_jsonable_python
 
 from yt_learn.config import Settings, get_settings
 
+log = logging.getLogger(__name__)
+
 GEMINI_DEFAULT_MODEL = "gemini-3.8-flash"
 OPENAI_DEFAULT_MODEL = "gpt-5.4-mini"
+
+F = TypeVar("F", bound=Callable)
 
 
 class LLMConfigError(RuntimeError):
@@ -32,6 +45,55 @@ def generate(prompt: str, schema: type[BaseModel] | None = None) -> str:
     if not text:
         raise LLMError(f"{settings.llm_provider} returned an empty response")
     return text
+
+
+def cached(task: str) -> Callable[[F], F]:
+    """Cache a generator's result on disk so the same request calls the LLM only once.
+
+    The key covers `task`, the provider, the model, every argument of the call (defaults
+    included), and the settings that change generated output (`TRANSCRIPT_LANGUAGES`,
+    `CHUNK_CHARS`). Entries live in `DATA_DIR/llm/<task>/<sha256>.json`. Errors are not
+    cached; a corrupt entry is logged, regenerated, and overwritten.
+    """
+
+    def decorate(fn: F) -> F:
+        signature = inspect.signature(fn)
+        adapter = TypeAdapter(get_type_hints(fn)["return"])
+
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            settings = get_settings()
+            call = signature.bind(*args, **kwargs)
+            call.apply_defaults()
+            default_model = (
+                GEMINI_DEFAULT_MODEL if settings.llm_provider == "gemini" else OPENAI_DEFAULT_MODEL
+            )
+            key = {
+                "task": task,
+                "provider": settings.llm_provider,
+                "model": settings.llm_model or default_model,
+                "arguments": call.arguments,
+                "transcript_languages": settings.transcript_languages,
+                "chunk_chars": settings.chunk_chars,
+            }
+            raw_key = json.dumps(to_jsonable_python(key), sort_keys=True).encode()
+            path = settings.data_dir / "llm" / task / f"{hashlib.sha256(raw_key).hexdigest()}.json"
+
+            try:
+                return adapter.validate_json(path.read_bytes())
+            except FileNotFoundError:
+                pass
+            except ValidationError as exc:
+                log.warning("Ignoring corrupt LLM cache %s: %s", path, exc)
+
+            result = fn(*args, **kwargs)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(adapter.dump_json(result))
+            return result
+
+        return wrapper
+
+    return decorate
 
 
 def _gemini(prompt: str, schema: type[BaseModel] | None, settings: Settings) -> str | None:
