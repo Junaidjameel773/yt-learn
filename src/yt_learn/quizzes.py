@@ -6,7 +6,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ValidationError, model_validator
 
 from yt_learn import prompts
-from yt_learn.llm import LLMError, generate
+from yt_learn.llm import LLMError, cached, generate
 from yt_learn.summaries import VideoSummary
 
 Difficulty = Literal["easy", "medium", "hard"]
@@ -31,6 +31,7 @@ class Quiz(BaseModel):
     questions: list[Question]
 
 
+@cached("quiz")
 def generate_quiz(
     summaries: Sequence[VideoSummary], count: int = 5, difficulty: Difficulty = "medium"
 ) -> Quiz:

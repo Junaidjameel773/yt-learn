@@ -78,10 +78,14 @@ All settings are read from environment variables (or a `.env` file).
 | `GEMINI_API_KEY` | Google Gemini API key | (empty) |
 | `OPENAI_API_KEY` | OpenAI API key | (empty) |
 | `LLM_MODEL` | Optional model override for the selected provider | provider default |
-| `DATA_DIR` | Directory for cached transcripts and exports | `./data` |
+| `DATA_DIR` | Directory for cached transcripts, cached LLM results, and exports | `./data` |
 | `TRANSCRIPT_LANGUAGES` | Preferred transcript languages as a JSON list, tried in order | `["en"]` |
 | `CHUNK_CHARS` | Max characters per transcript chunk sent to the LLM | `12000` |
 | `API_URL` | Base URL the Streamlit UI uses to reach the API | `http://localhost:8000` |
+
+Generated summaries, quizzes, and flashcards are cached under `DATA_DIR/llm/`, keyed by the
+input, provider, model, and options, so repeating a request does not call the LLM again.
+Delete that folder to force regeneration.
 
 ## API
 

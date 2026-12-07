@@ -7,7 +7,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from yt_learn import prompts
-from yt_learn.llm import LLMError, generate
+from yt_learn.llm import LLMError, cached, generate
 from yt_learn.playlists import PlaylistVideo
 from yt_learn.transcripts import Segment, chunk_transcript, fetch_transcript
 
@@ -47,6 +47,7 @@ class _PlaylistReply(BaseModel):
     learning_order: list[int]
 
 
+@cached("summary")
 def summarize_video(video_id: str, languages: Iterable[str] | None = None) -> VideoSummary:
     """Fetch a video's transcript and summarize it (see `summarize_transcript`).
 
@@ -78,6 +79,7 @@ def summarize_transcript(segments: Iterable[Segment]) -> VideoSummary:
     return _ask(prompts.COMBINE_SUMMARIES.format(summaries=summaries), VideoSummary)
 
 
+@cached("playlist_summary")
 def summarize_playlist(videos: Sequence[tuple[PlaylistVideo, VideoSummary]]) -> PlaylistSummary:
     """Combine per-video summaries into a course-level summary in one LLM call.
 

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, Field, ValidationError
 
 from yt_learn import prompts
-from yt_learn.llm import LLMError, generate
+from yt_learn.llm import LLMError, cached, generate
 from yt_learn.summaries import VideoSummary
 
 
@@ -29,6 +29,7 @@ class _Reply(BaseModel):
     cards: list[_Card]
 
 
+@cached("flashcards")
 def generate_flashcards(
     videos: Sequence[tuple[str, VideoSummary]], count: int = 10
 ) -> list[Flashcard]:
