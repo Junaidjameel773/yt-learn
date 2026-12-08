@@ -27,10 +27,10 @@ or call the API directly from your own scripts.
 | --- | --- | --- |
 | Video and playlist input | Accept a video or playlist URL and resolve all video IDs | Available |
 | Transcript fetching | Download and cache transcripts, with language selection | In progress |
-| Video summaries | Concise summary and key points per video | In progress |
-| Playlist summaries | Combined course-level summary across a whole playlist | In progress |
-| Quiz generation | Multiple-choice questions with answers and explanations | In progress |
-| Flashcards | Question/answer cards with source video and timestamp, duplicates removed | In progress |
+| Video summaries | Concise summary and key points per video | Available |
+| Playlist summaries | Combined course-level summary across a whole playlist | Available |
+| Quiz generation | Multiple-choice questions with answers and explanations | Available |
+| Flashcards | Question/answer cards with source video and timestamp, duplicates removed | Available |
 | Markdown export | Notes, summaries, and quizzes as a Markdown file | Planned |
 | Anki export | Flashcards as an importable `.apkg` deck | Planned |
 | Pluggable LLM providers | Switch between Gemini and OpenAI via configuration | Available |
@@ -94,9 +94,9 @@ Delete that folder to force regeneration.
 | `GET` | `/health` | Service health and version | Available |
 | `POST` | `/videos/resolve` | Resolve a video or playlist URL to video IDs | Available |
 | `GET` | `/videos/{video_id}/transcript` | Fetch the transcript for a video (optional `?lang=`) | Available |
-| `POST` | `/summaries` | Summarize a video or playlist | Planned |
-| `POST` | `/quizzes` | Generate a quiz | Planned |
-| `POST` | `/flashcards` | Generate flashcards | Planned |
+| `POST` | `/summaries` | Summarize a video or playlist | Available |
+| `POST` | `/quizzes` | Generate a quiz for a video or playlist | Available |
+| `POST` | `/flashcards` | Generate flashcards for a video or playlist | Available |
 | `POST` | `/exports/markdown` | Export notes as Markdown | Planned |
 | `POST` | `/exports/anki` | Export flashcards as an Anki deck | Planned |
 
@@ -121,6 +121,31 @@ Videos without a transcript in the requested language return `404`.
 
 A URL with both a video and a `list=` parameter resolves the whole playlist. Invalid URLs
 return `422`; private, deleted, or missing videos and playlists return `404`.
+
+The generation endpoints take a video or playlist URL and an optional transcript `lang`:
+
+```bash
+curl -X POST http://localhost:8000/summaries \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "https://youtu.be/dQw4w9WgXcQ"}'
+# {"overview":"...","key_points":["..."],"sections":[{"title":"...","start":0.0}]}
+
+curl -X POST http://localhost:8000/quizzes \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "https://www.youtube.com/playlist?list=PL...", "count": 5, "difficulty": "hard"}'
+# {"questions":[{"question":"...","options":["..."],"answer":0,"explanation":"..."}]}
+
+curl -X POST http://localhost:8000/flashcards \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "https://youtu.be/dQw4w9WgXcQ", "count": 10}'
+# [{"front":"...","back":"...","video_id":"dQw4w9WgXcQ","start":42.0}]
+```
+
+A playlist URL to `/summaries` returns a course-level summary (`overview`, `themes`, one
+`videos` entry per video, and a suggested `learning_order` of video IDs). Quizzes accept
+`count` 1-50 (default 5) and `difficulty` `easy`, `medium` (default), or `hard`; flashcards
+accept `count` 1-100 (default 10). A missing API key returns `503`, a video without a
+transcript returns `404`, and an unusable LLM reply returns `502`.
 
 ## Development
 
