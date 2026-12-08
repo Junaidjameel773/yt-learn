@@ -1,9 +1,16 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from fastapi import FastAPI, HTTPException, Path, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from yt_dlp.utils import DownloadError
 
 from yt_learn import __version__
-from yt_learn.playlists import VideoUnavailable, get_video_info, resolve_playlist
+from yt_learn.flashcards import Flashcard, generate_flashcards
+from yt_learn.llm import LLMConfigError, LLMError
+from yt_learn.playlists import PlaylistVideo, VideoUnavailable, get_video_info, resolve_playlist
+from yt_learn.quizzes import Difficulty, Quiz, generate_quiz
+from yt_learn.summaries import PlaylistSummary, VideoSummary, summarize_playlist, summarize_video
 from yt_learn.transcripts import Segment, TranscriptUnavailable, fetch_transcript
 from yt_learn.urls import parse_youtube_url
 
@@ -26,6 +33,20 @@ class ResolveResponse(BaseModel):
 class TranscriptResponse(BaseModel):
     video_id: str
     segments: list[Segment]
+
+
+class GenerateRequest(BaseModel):
+    url: str  # video or playlist URL
+    lang: str | None = Field(default=None, min_length=1)  # overrides TRANSCRIPT_LANGUAGES
+
+
+class QuizRequest(GenerateRequest):
+    count: int = Field(default=5, ge=1, le=50)
+    difficulty: Difficulty = "medium"
+
+
+class FlashcardRequest(GenerateRequest):
+    count: int = Field(default=10, ge=1, le=100)
 
 
 @app.get("/health")
@@ -62,3 +83,62 @@ def get_transcript(
     except TranscriptUnavailable as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return TranscriptResponse(video_id=video_id, segments=segments)
+
+
+@contextmanager
+def _generation_errors() -> Iterator[None]:
+    """Turn URL, YouTube, transcript, and LLM failures into HTTP errors."""
+    try:
+        yield
+    except LLMConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except (VideoUnavailable, DownloadError, TranscriptUnavailable) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:  # invalid URL, empty transcript, or empty playlist
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _video_summaries(
+    request: GenerateRequest,
+) -> tuple[list[PlaylistVideo] | None, list[tuple[str, VideoSummary]]]:
+    """Summarize every video behind the request URL.
+
+    Returns the playlist (None for a single-video URL) and (video ID, summary) pairs in
+    playlist order.
+    """
+    ref = parse_youtube_url(request.url)
+    playlist = resolve_playlist(ref.playlist_id) if ref.playlist_id else None
+    ids = [v.video_id for v in playlist] if playlist is not None else [ref.video_id]
+    languages = [request.lang] if request.lang else None
+    # ponytail: one missing transcript fails a whole playlist; skip such videos if users hit it.
+    return playlist, [(video_id, summarize_video(video_id, languages)) for video_id in ids]
+
+
+@app.post("/summaries")
+def create_summary(request: GenerateRequest) -> VideoSummary | PlaylistSummary:
+    """Summarize a video, or combine a playlist's videos into a course-level summary."""
+    with _generation_errors():
+        playlist, summaries = _video_summaries(request)
+        if playlist is None:
+            return summaries[0][1]
+        return summarize_playlist(
+            [(video, summary) for video, (_, summary) in zip(playlist, summaries, strict=True)]
+        )
+
+
+@app.post("/quizzes")
+def create_quiz(request: QuizRequest) -> Quiz:
+    """Generate a multiple-choice quiz covering a video or every video in a playlist."""
+    with _generation_errors():
+        _, summaries = _video_summaries(request)
+        return generate_quiz([s for _, s in summaries], request.count, request.difficulty)
+
+
+@app.post("/flashcards")
+def create_flashcards(request: FlashcardRequest) -> list[Flashcard]:
+    """Generate flashcards for a video or every video in a playlist."""
+    with _generation_errors():
+        _, summaries = _video_summaries(request)
+        return generate_flashcards(summaries, request.count)
