@@ -1,6 +1,11 @@
 """Export generated study material to files."""
 
+import hashlib
+import html
 from collections.abc import Sequence
+from pathlib import Path
+
+import genanki
 
 from yt_learn.flashcards import Flashcard
 from yt_learn.playlists import PlaylistVideo
@@ -65,6 +70,52 @@ def to_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+# One note type shared by every deck, so imports do not pile up duplicate note types.
+_ANKI_MODEL = genanki.Model(
+    1607392319,
+    "yt-learn flashcard",
+    fields=[{"name": "Front"}, {"name": "Back"}, {"name": "Source"}],
+    templates=[
+        {
+            "name": "Card 1",
+            "qfmt": "{{Front}}",
+            "afmt": '{{FrontSide}}<hr id="answer">{{Back}}<br><br>{{Source}}',
+        }
+    ],
+)
+
+
+def to_anki(title: str, source_id: str, flashcards: Sequence[Flashcard], path: Path) -> Path:
+    """Write flashcards to an Anki `.apkg` deck named `title` at `path` and return `path`.
+
+    `source_id` is the video or playlist ID. The deck ID and each note's GUID are derived
+    from it (and the card front), so importing a newer export of the same source updates
+    the existing deck and cards instead of duplicating them.
+    """
+    deck = genanki.Deck(_stable_id(source_id), title)
+    for card in flashcards:
+        link = _link(card.video_id, card.start)
+        deck.add_note(
+            genanki.Note(
+                model=_ANKI_MODEL,
+                fields=[
+                    html.escape(card.front),
+                    html.escape(card.back),
+                    f'<a href="{link}">{_label(card.start)}</a>',
+                ],
+                guid=genanki.guid_for(source_id, card.front),
+            )
+        )
+    genanki.Package(deck).write_to_file(path)
+    return path
+
+
+def _stable_id(value: str) -> int:
+    """A deterministic ID in the range genanki recommends (2**30 to 2**31)."""
+    digest = int.from_bytes(hashlib.sha256(value.encode()).digest()[:4])
+    return (1 << 30) + digest % (1 << 30)
+
+
 def _link(video_id: str, seconds: float | None = None) -> str:
     url = f"https://youtu.be/{video_id}"
     return url if seconds is None else f"{url}?t={int(seconds)}"
@@ -72,7 +123,10 @@ def _link(video_id: str, seconds: float | None = None) -> str:
 
 def _timestamp(video_id: str, seconds: float) -> str:
     """A `[h:mm:ss]` or `[m:ss]` link that opens the video at that moment."""
+    return f"[{_label(seconds)}]({_link(video_id, seconds)})"
+
+
+def _label(seconds: float) -> str:
     minutes, secs = divmod(int(seconds), 60)
     hours, minutes = divmod(minutes, 60)
-    label = f"{hours}:{minutes:02}:{secs:02}" if hours else f"{minutes}:{secs:02}"
-    return f"[{label}]({_link(video_id, seconds)})"
+    return f"{hours}:{minutes:02}:{secs:02}" if hours else f"{minutes}:{secs:02}"

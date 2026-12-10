@@ -32,7 +32,7 @@ or call the API directly from your own scripts.
 | Quiz generation | Multiple-choice questions with answers and explanations | Available |
 | Flashcards | Question/answer cards with source video and timestamp, duplicates removed | Available |
 | Markdown export | Notes, summaries, flashcards, and quizzes as one Markdown file with timestamp links | Available |
-| Anki export | Flashcards as an importable `.apkg` deck | Planned |
+| Anki export | Flashcards as an importable `.apkg` deck; re-imports update instead of duplicating | Available |
 | Pluggable LLM providers | Switch between Gemini and OpenAI via configuration | Available |
 | Streamlit UI | Browser UI for the full workflow | Planned |
 
