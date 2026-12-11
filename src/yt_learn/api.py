@@ -1,11 +1,15 @@
+import re
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path as FilePath
 
-from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi import FastAPI, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 from yt_dlp.utils import DownloadError
 
 from yt_learn import __version__
+from yt_learn.exports import to_anki, to_markdown
 from yt_learn.flashcards import Flashcard, generate_flashcards
 from yt_learn.llm import LLMConfigError, LLMError
 from yt_learn.playlists import PlaylistVideo, VideoUnavailable, get_video_info, resolve_playlist
@@ -47,6 +51,13 @@ class QuizRequest(GenerateRequest):
 
 class FlashcardRequest(GenerateRequest):
     count: int = Field(default=10, ge=1, le=100)
+
+
+class ExportRequest(GenerateRequest):
+    title: str | None = Field(default=None, min_length=1)  # defaults to the video title
+    card_count: int = Field(default=10, ge=1, le=100)
+    quiz_count: int = Field(default=5, ge=1, le=50)  # Markdown only
+    difficulty: Difficulty = "medium"  # Markdown only
 
 
 @app.get("/health")
@@ -142,3 +153,55 @@ def create_flashcards(request: FlashcardRequest) -> list[Flashcard]:
     with _generation_errors():
         _, summaries = _video_summaries(request)
         return generate_flashcards(summaries, request.count)
+
+
+def _export_source(
+    request: ExportRequest,
+) -> tuple[str, str, list[PlaylistVideo], list[tuple[str, VideoSummary]], PlaylistSummary | None]:
+    """Gather what the exports need from the request URL.
+
+    Returns the source ID (playlist or video ID), the title, the videos, (video ID, summary)
+    pairs, and the course summary (None for a single video). Generation goes through the LLM
+    cache, so exporting after calling the generation endpoints with the same options is cheap.
+    """
+    ref = parse_youtube_url(request.url)
+    if ref.playlist_id:
+        playlist, summaries = _video_summaries(request)
+        course = summarize_playlist(
+            [(video, summary) for video, (_, summary) in zip(playlist, summaries, strict=True)]
+        )
+        title = request.title or f"Playlist {ref.playlist_id}"
+        return ref.playlist_id, title, playlist, summaries, course
+    info = get_video_info(ref.video_id)
+    _, summaries = _video_summaries(request)
+    video = PlaylistVideo(info.video_id, info.title, info.duration)
+    return ref.video_id, request.title or info.title or ref.video_id, [video], summaries, None
+
+
+def _download(content: bytes | str, media_type: str, title: str, suffix: str) -> Response:
+    """A file download response named after `title`, reduced to a safe ASCII slug."""
+    stem = re.sub(r"[^A-Za-z0-9]+", "-", title).lower()[:80].strip("-") or "yt-learn"
+    disposition = f'attachment; filename="{stem}{suffix}"'
+    return Response(content, media_type=media_type, headers={"Content-Disposition": disposition})
+
+
+@app.post("/exports/markdown", response_class=Response)
+def export_markdown(request: ExportRequest) -> Response:
+    """Download summaries, flashcards, and a quiz for a video or playlist as one Markdown file."""
+    with _generation_errors():
+        _, title, videos, summaries, course = _export_source(request)
+        quiz = generate_quiz([s for _, s in summaries], request.quiz_count, request.difficulty)
+        cards = generate_flashcards(summaries, request.card_count)
+    pairs = [(video, summary) for video, (_, summary) in zip(videos, summaries, strict=True)]
+    return _download(to_markdown(title, pairs, quiz, cards, course), "text/markdown", title, ".md")
+
+
+@app.post("/exports/anki", response_class=Response)
+def export_anki(request: ExportRequest) -> Response:
+    """Download flashcards for a video or playlist as an Anki `.apkg` deck."""
+    with _generation_errors():
+        source_id, title, _, summaries, _ = _export_source(request)
+        cards = generate_flashcards(summaries, request.card_count)
+    with tempfile.TemporaryDirectory() as tmp:
+        deck = to_anki(title, source_id, cards, FilePath(tmp) / "deck.apkg").read_bytes()
+    return _download(deck, "application/apkg", title, ".apkg")
