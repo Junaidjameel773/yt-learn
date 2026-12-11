@@ -34,7 +34,7 @@ or call the API directly from your own scripts.
 | Markdown export | Notes, summaries, flashcards, and quizzes as one Markdown file with timestamp links | Available |
 | Anki export | Flashcards as an importable `.apkg` deck; re-imports update instead of duplicating | Available |
 | Pluggable LLM providers | Switch between Gemini and OpenAI via configuration | Available |
-| Streamlit UI | Browser UI for the full workflow | Planned |
+| Streamlit UI | Browser UI for the full workflow (URL input and video list so far) | In progress |
 
 ## Architecture
 
@@ -67,6 +67,15 @@ uv run uvicorn yt_learn.api:app --reload
 ```
 
 Then open http://localhost:8000/health or the interactive docs at http://localhost:8000/docs.
+
+To use the browser UI, keep the API running and start Streamlit in a second terminal:
+
+```bash
+uv run streamlit run ui/app.py
+```
+
+Paste a video or playlist URL and click **Load videos** to list its videos. The UI talks to the
+API at `API_URL` (default `http://localhost:8000`).
 
 ## Configuration
 
@@ -175,6 +184,7 @@ uv run ruff check .          # lint
 uv run ruff format .         # format
 uv run ruff format --check . # verify formatting (as in CI)
 uv run uvicorn yt_learn.api:app --reload  # run the API locally
+uv run streamlit run ui/app.py            # run the UI locally
 ```
 
 ## Roadmap
