@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from yt_dlp.utils import DownloadError
 
 from conftest import FakeLLM
+from test_exports import _read_apkg
 from yt_learn import __version__, api, summaries
 from yt_learn.api import app
 from yt_learn.playlists import PlaylistVideo, VideoInfo, VideoUnavailable
@@ -264,5 +265,144 @@ def test_missing_transcript_is_404(fake_llm: FakeLLM, monkeypatch: pytest.Monkey
     ],
 )
 def test_invalid_generation_request_is_422(fake_llm: FakeLLM, path: str, body: dict) -> None:
+    assert client.post(path, json=body).status_code == 422
+    assert fake_llm.prompts == []
+
+
+QUIZ = Quiz(questions=[Question(question="Q?", options=["x", "y"], answer=1, explanation="e")])
+
+
+@pytest.fixture
+def video_info(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_info(video_id: str) -> VideoInfo:
+        return VideoInfo(video_id, "Never Gonna Give You Up", "Rick", 212.0, None)
+
+    monkeypatch.setattr(api, "get_video_info", fake_info)
+
+
+def test_markdown_export_of_one_video(fake_llm: FakeLLM, transcripts, video_info) -> None:
+    fake_llm.replies = [
+        make_summary("intro"),
+        QUIZ,
+        '{"cards": [{"front": "What?", "back": "This.", "video": 1, "start": 30}]}',
+    ]
+
+    body = {"url": f"https://youtu.be/{VID}", "quiz_count": 1, "card_count": 1}
+
+    response = client.post("/exports/markdown", json=body)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert (
+        response.headers["content-disposition"]
+        == 'attachment; filename="never-gonna-give-you-up.md"'
+    )
+    assert response.text.startswith("# Never Gonna Give You Up\n")
+    assert "intro overview" in response.text
+    assert "**Q:** What?" in response.text
+    assert "1. Q?" in response.text
+    assert "Course summary" not in response.text
+
+
+def test_markdown_export_of_playlist(fake_llm: FakeLLM, transcripts, playlist) -> None:
+    fake_llm.replies = [
+        make_summary("one"),
+        make_summary("two"),
+        _PlaylistReply(
+            overview="course", themes=["t"], one_liners=["a", "b"], learning_order=[1, 2]
+        ),
+        QUIZ,
+        '{"cards": [{"front": "Why?", "back": "Because.", "video": 2, "start": 30}]}',
+    ]
+    body = {
+        "url": "https://www.youtube.com/playlist?list=PL1",
+        "title": "Python: Basics & More!",
+        "quiz_count": 1,
+        "card_count": 1,
+        "difficulty": "easy",
+    }
+
+    response = client.post("/exports/markdown", json=body)
+
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="python-basics-more.md"'
+    assert response.text.startswith("# Python: Basics & More!\n")
+    assert "## Course summary" in response.text
+    assert "## One" in response.text and "## Two" in response.text
+    assert "exactly 1 questions at easy difficulty" in fake_llm.prompts[3]
+    assert fake_llm.replies == []
+
+
+def test_anki_export_of_playlist_skips_course_summary(
+    fake_llm: FakeLLM, transcripts, playlist, tmp_path: Path
+) -> None:
+    fake_llm.replies = [
+        make_summary("one"),
+        make_summary("two"),
+        '{"cards": [{"front": "Why?", "back": "Because.", "video": 2, "start": 30}]}',
+    ]
+    body = {"url": "https://www.youtube.com/playlist?list=PL1", "card_count": 1}
+
+    response = client.post("/exports/anki", json=body)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/apkg"
+    assert response.headers["content-disposition"] == 'attachment; filename="playlist-pl1.apkg"'
+    assert len(fake_llm.prompts) == 3  # two summaries and the cards, no course summary
+    deck = tmp_path / "deck.apkg"
+    deck.write_bytes(response.content)
+    decks, notes = _read_apkg(deck, tmp_path)
+    assert "Playlist PL1" in {d["name"] for d in decks.values()}
+    assert [fields.split("\x1f")[:2] for _, fields in notes] == [["Why?", "Because."]]
+
+
+def test_export_reuses_cached_generation(fake_llm: FakeLLM, transcripts, video_info) -> None:
+    fake_llm.replies = [
+        make_summary("intro"),
+        '{"cards": [{"front": "What?", "back": "This.", "video": 1, "start": 30}]}',
+    ]
+    url = f"https://youtu.be/{VID}"
+    assert client.post("/flashcards", json={"url": url, "count": 1}).status_code == 200
+
+    response = client.post("/exports/anki", json={"url": url, "card_count": 1})
+
+    assert response.status_code == 200
+    assert len(fake_llm.prompts) == 2  # served from the cache
+
+
+@pytest.mark.parametrize(
+    "title, filename",
+    [("My notes", "my-notes.md"), ("日本語", "yt-learn.md"), ("a" * 100 + "!", "a" * 80 + ".md")],
+)
+def test_download_filename_is_ascii_slug(title: str, filename: str) -> None:
+    response = api._download("x", "text/markdown", title, ".md")
+    assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
+
+
+@pytest.mark.parametrize("path", ["/exports/markdown", "/exports/anki"])
+def test_export_unavailable_video_is_404(fake_llm: FakeLLM, path: str, monkeypatch) -> None:
+    def unavailable(video_id: str) -> VideoInfo:
+        raise VideoUnavailable(video_id, "Private video")
+
+    monkeypatch.setattr(api, "get_video_info", unavailable)
+
+    response = client.post(path, json={"url": f"https://youtu.be/{VID}"})
+
+    assert response.status_code == 404
+    assert fake_llm.prompts == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"url": "https://example.com/watch?v=x"},
+        {"url": f"https://youtu.be/{VID}", "title": ""},
+        {"url": f"https://youtu.be/{VID}", "card_count": 0},
+        {"url": f"https://youtu.be/{VID}", "quiz_count": 51},
+        {"url": f"https://youtu.be/{VID}", "difficulty": "brutal"},
+    ],
+)
+@pytest.mark.parametrize("path", ["/exports/markdown", "/exports/anki"])
+def test_invalid_export_request_is_422(fake_llm: FakeLLM, path: str, body: dict) -> None:
     assert client.post(path, json=body).status_code == 422
     assert fake_llm.prompts == []

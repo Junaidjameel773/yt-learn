@@ -97,8 +97,8 @@ Delete that folder to force regeneration.
 | `POST` | `/summaries` | Summarize a video or playlist | Available |
 | `POST` | `/quizzes` | Generate a quiz for a video or playlist | Available |
 | `POST` | `/flashcards` | Generate flashcards for a video or playlist | Available |
-| `POST` | `/exports/markdown` | Export notes as Markdown | Planned |
-| `POST` | `/exports/anki` | Export flashcards as an Anki deck | Planned |
+| `POST` | `/exports/markdown` | Download notes as a Markdown file | Available |
+| `POST` | `/exports/anki` | Download flashcards as an Anki `.apkg` deck | Available |
 
 Example:
 
@@ -146,6 +146,24 @@ A playlist URL to `/summaries` returns a course-level summary (`overview`, `them
 `count` 1-50 (default 5) and `difficulty` `easy`, `medium` (default), or `hard`; flashcards
 accept `count` 1-100 (default 10). A missing API key returns `503`, a video without a
 transcript returns `404`, and an unusable LLM reply returns `502`.
+
+The export endpoints take the same `url` and `lang`, plus an optional `title`, `card_count`
+(default 10), and for Markdown `quiz_count` (default 5) and `difficulty`. They return a file
+download (`text/markdown` or `application/apkg`) named after the title, which defaults to the
+video title or `Playlist <id>`. Generated material comes from the LLM cache, so exporting with
+the same options as earlier generation calls does not call the LLM again.
+
+```bash
+curl -OJ -X POST http://localhost:8000/exports/markdown \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "https://youtu.be/dQw4w9WgXcQ", "title": "My notes"}'
+# saves my-notes.md
+
+curl -OJ -X POST http://localhost:8000/exports/anki \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "https://www.youtube.com/playlist?list=PL..."}'
+# saves playlist-<id>.apkg
+```
 
 ## Development
 

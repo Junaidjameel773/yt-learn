@@ -1,11 +1,15 @@
+import re
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path as FilePath
 
-from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi import FastAPI, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 from yt_dlp.utils import DownloadError
 
 from yt_learn import __version__
+from yt_learn.exports import to_anki, to_markdown
 from yt_learn.flashcards import Flashcard, generate_flashcards
 from yt_learn.llm import LLMConfigError, LLMError
 from yt_learn.playlists import PlaylistVideo, VideoUnavailable, get_video_info, resolve_playlist
@@ -47,6 +51,13 @@ class QuizRequest(GenerateRequest):
 
 class FlashcardRequest(GenerateRequest):
     count: int = Field(default=10, ge=1, le=100)
+
+
+class ExportRequest(GenerateRequest):
+    title: str | None = Field(default=None, min_length=1)  # defaults to the video title
+    card_count: int = Field(default=10, ge=1, le=100)
+    quiz_count: int = Field(default=5, ge=1, le=50)  # Markdown only
+    difficulty: Difficulty = "medium"  # Markdown only
 
 
 @app.get("/health")
@@ -142,3 +153,54 @@ def create_flashcards(request: FlashcardRequest) -> list[Flashcard]:
     with _generation_errors():
         _, summaries = _video_summaries(request)
         return generate_flashcards(summaries, request.count)
+
+
+def _export_source(
+    request: ExportRequest,
+) -> tuple[str | None, str, list[tuple[PlaylistVideo, VideoSummary]]]:
+    """Gather what the exports need from the request URL.
+
+    Returns the playlist ID (None for a single video), the title, and (video, summary) pairs
+    in playlist order. Summaries go through the LLM cache, so exporting after calling the
+    generation endpoints with the same options does not call the LLM again.
+    """
+    ref = parse_youtube_url(request.url)
+    if ref.playlist_id:
+        title = request.title or f"Playlist {ref.playlist_id}"
+    else:
+        info = get_video_info(ref.video_id)
+        title = request.title or info.title or ref.video_id
+    playlist, summaries = _video_summaries(request)
+    if playlist is None:
+        playlist = [PlaylistVideo(info.video_id, info.title, info.duration)]
+    return ref.playlist_id, title, [(v, s) for v, (_, s) in zip(playlist, summaries, strict=True)]
+
+
+def _download(content: bytes | str, media_type: str, title: str, suffix: str) -> Response:
+    """A file download response named after `title`, reduced to a safe ASCII slug."""
+    stem = re.sub(r"[^A-Za-z0-9]+", "-", title).lower()[:80].strip("-") or "yt-learn"
+    disposition = f'attachment; filename="{stem}{suffix}"'
+    return Response(content, media_type=media_type, headers={"Content-Disposition": disposition})
+
+
+@app.post("/exports/markdown", response_class=Response)
+def export_markdown(request: ExportRequest) -> Response:
+    """Download summaries, flashcards, and a quiz for a video or playlist as one Markdown file."""
+    with _generation_errors():
+        playlist_id, title, videos = _export_source(request)
+        course = summarize_playlist(videos) if playlist_id else None
+        quiz = generate_quiz([s for _, s in videos], request.quiz_count, request.difficulty)
+        cards = generate_flashcards([(v.video_id, s) for v, s in videos], request.card_count)
+    return _download(to_markdown(title, videos, quiz, cards, course), "text/markdown", title, ".md")
+
+
+@app.post("/exports/anki", response_class=Response)
+def export_anki(request: ExportRequest) -> Response:
+    """Download flashcards for a video or playlist as an Anki `.apkg` deck."""
+    with _generation_errors():
+        playlist_id, title, videos = _export_source(request)
+        cards = generate_flashcards([(v.video_id, s) for v, s in videos], request.card_count)
+    source_id = playlist_id or videos[0][0].video_id
+    with tempfile.TemporaryDirectory() as tmp:
+        deck = to_anki(title, source_id, cards, FilePath(tmp) / "deck.apkg").read_bytes()
+    return _download(deck, "application/apkg", title, ".apkg")
