@@ -157,25 +157,23 @@ def create_flashcards(request: FlashcardRequest) -> list[Flashcard]:
 
 def _export_source(
     request: ExportRequest,
-) -> tuple[str, str, list[PlaylistVideo], list[tuple[str, VideoSummary]], PlaylistSummary | None]:
+) -> tuple[str | None, str, list[tuple[PlaylistVideo, VideoSummary]]]:
     """Gather what the exports need from the request URL.
 
-    Returns the source ID (playlist or video ID), the title, the videos, (video ID, summary)
-    pairs, and the course summary (None for a single video). Generation goes through the LLM
-    cache, so exporting after calling the generation endpoints with the same options is cheap.
+    Returns the playlist ID (None for a single video), the title, and (video, summary) pairs
+    in playlist order. Summaries go through the LLM cache, so exporting after calling the
+    generation endpoints with the same options does not call the LLM again.
     """
     ref = parse_youtube_url(request.url)
     if ref.playlist_id:
-        playlist, summaries = _video_summaries(request)
-        course = summarize_playlist(
-            [(video, summary) for video, (_, summary) in zip(playlist, summaries, strict=True)]
-        )
         title = request.title or f"Playlist {ref.playlist_id}"
-        return ref.playlist_id, title, playlist, summaries, course
-    info = get_video_info(ref.video_id)
-    _, summaries = _video_summaries(request)
-    video = PlaylistVideo(info.video_id, info.title, info.duration)
-    return ref.video_id, request.title or info.title or ref.video_id, [video], summaries, None
+    else:
+        info = get_video_info(ref.video_id)
+        title = request.title or info.title or ref.video_id
+    playlist, summaries = _video_summaries(request)
+    if playlist is None:
+        playlist = [PlaylistVideo(info.video_id, info.title, info.duration)]
+    return ref.playlist_id, title, [(v, s) for v, (_, s) in zip(playlist, summaries, strict=True)]
 
 
 def _download(content: bytes | str, media_type: str, title: str, suffix: str) -> Response:
@@ -189,19 +187,20 @@ def _download(content: bytes | str, media_type: str, title: str, suffix: str) ->
 def export_markdown(request: ExportRequest) -> Response:
     """Download summaries, flashcards, and a quiz for a video or playlist as one Markdown file."""
     with _generation_errors():
-        _, title, videos, summaries, course = _export_source(request)
-        quiz = generate_quiz([s for _, s in summaries], request.quiz_count, request.difficulty)
-        cards = generate_flashcards(summaries, request.card_count)
-    pairs = [(video, summary) for video, (_, summary) in zip(videos, summaries, strict=True)]
-    return _download(to_markdown(title, pairs, quiz, cards, course), "text/markdown", title, ".md")
+        playlist_id, title, videos = _export_source(request)
+        course = summarize_playlist(videos) if playlist_id else None
+        quiz = generate_quiz([s for _, s in videos], request.quiz_count, request.difficulty)
+        cards = generate_flashcards([(v.video_id, s) for v, s in videos], request.card_count)
+    return _download(to_markdown(title, videos, quiz, cards, course), "text/markdown", title, ".md")
 
 
 @app.post("/exports/anki", response_class=Response)
 def export_anki(request: ExportRequest) -> Response:
     """Download flashcards for a video or playlist as an Anki `.apkg` deck."""
     with _generation_errors():
-        source_id, title, _, summaries, _ = _export_source(request)
-        cards = generate_flashcards(summaries, request.card_count)
+        playlist_id, title, videos = _export_source(request)
+        cards = generate_flashcards([(v.video_id, s) for v, s in videos], request.card_count)
+    source_id = playlist_id or videos[0][0].video_id
     with tempfile.TemporaryDirectory() as tmp:
         deck = to_anki(title, source_id, cards, FilePath(tmp) / "deck.apkg").read_bytes()
     return _download(deck, "application/apkg", title, ".apkg")
