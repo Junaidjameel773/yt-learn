@@ -3,6 +3,8 @@
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Callable
+from email.message import Message
 
 import streamlit as st
 
@@ -14,8 +16,8 @@ class ApiError(Exception):
     """An API call failed; the message is meant to be shown to the user."""
 
 
-def api_post(path: str, payload: dict) -> dict:
-    """POST JSON to the yt-learn API and return the decoded reply."""
+def _send(path: str, payload: dict) -> tuple[bytes, Message]:
+    """POST JSON to the yt-learn API and return the reply body and headers."""
     url = get_settings().api_url.rstrip("/") + path
     request = urllib.request.Request(
         url,
@@ -24,11 +26,22 @@ def api_post(path: str, payload: dict) -> dict:
     )
     try:
         with urllib.request.urlopen(request) as response:
-            return json.load(response)
+            return response.read(), response.headers
     except urllib.error.HTTPError as exc:
         raise ApiError(f"API error {exc.code}: {_detail(exc)}") from exc
     except urllib.error.URLError as exc:
         raise ApiError(f"Cannot reach the API at {url}: {exc.reason}") from exc
+
+
+def api_post(path: str, payload: dict) -> dict:
+    """POST JSON to the yt-learn API and return the decoded reply."""
+    return json.loads(_send(path, payload)[0])
+
+
+def api_download(path: str, payload: dict) -> tuple[bytes, str | None]:
+    """POST JSON to an export endpoint and return the file and the name the API gave it."""
+    body, headers = _send(path, payload)
+    return body, headers.get_filename()
 
 
 def _detail(exc: urllib.error.HTTPError) -> str:
@@ -49,12 +62,14 @@ def reset_quiz() -> None:
     st.session_state.pop("quiz_checked", None)
 
 
-def generate(key: str, path: str, label: str) -> None:
+def generate(
+    key: str, path: str, label: str, call: Callable[[str, dict], object] = api_post
+) -> None:
     """A button that POSTs the loaded URL to `path` and keeps the reply in session state."""
     if st.button(f"Generate {label}", key=f"generate_{key}"):
         try:
             with st.spinner(f"Generating {label}..."):
-                st.session_state[key] = api_post(path, {"url": st.session_state.url})
+                st.session_state[key] = call(path, {"url": st.session_state.url})
         except ApiError as exc:
             st.error(str(exc))
         else:
@@ -123,7 +138,7 @@ st.title("yt-learn")
 url = st.text_input("YouTube video or playlist URL")
 
 if st.button("Load videos", disabled=not url.strip()):
-    for key in ("videos", "url", "summary", "quiz", "flashcards"):
+    for key in ("videos", "url", "summary", "quiz", "flashcards", "markdown", "anki"):
         st.session_state.pop(key, None)
     reset_quiz()
     try:
@@ -140,7 +155,9 @@ if videos:
         link = f"https://www.youtube.com/watch?v={video['video_id']}"
         st.markdown(f"{number}. [{video['title']}]({link})")
 
-    summary_tab, quiz_tab, cards_tab = st.tabs(["Summary", "Quiz", "Flashcards"])
+    summary_tab, quiz_tab, cards_tab, export_tab = st.tabs(
+        ["Summary", "Quiz", "Flashcards", "Export"]
+    )
     with summary_tab:
         generate("summary", "/summaries", "summary")
         if "summary" in st.session_state:
@@ -153,3 +170,19 @@ if videos:
         generate("flashcards", "/flashcards", "flashcards")
         if "flashcards" in st.session_state:
             show_flashcards(st.session_state.flashcards)
+    with export_tab:
+        for key, label, mime in (
+            ("markdown", "Markdown notes", "text/markdown"),
+            ("anki", "Anki deck", "application/apkg"),
+        ):
+            generate(key, f"/exports/{key}", label, api_download)
+            if key in st.session_state:
+                data, file_name = st.session_state[key]
+                st.download_button(
+                    f"Download {file_name or label}",
+                    data,
+                    file_name=file_name,
+                    mime=mime,
+                    key=f"download_{key}",
+                    on_click="ignore",
+                )

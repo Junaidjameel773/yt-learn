@@ -5,8 +5,10 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from email.message import Message
 from pathlib import Path
 from typing import Any
+from urllib.response import addinfourl
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -15,15 +17,28 @@ APP = str(Path(__file__).parents[1] / "ui" / "app.py")
 URL = "https://www.youtube.com/playlist?list=PL123"
 
 
+def respond(reply: Any) -> addinfourl:
+    """A fake `urlopen` reply: raise exceptions, pass `download()` replies, encode the rest."""
+    if isinstance(reply, Exception):
+        raise reply
+    if isinstance(reply, addinfourl):
+        return reply
+    return addinfourl(io.BytesIO(json.dumps(reply).encode()), Message(), URL)
+
+
+def download(body: bytes, filename: str) -> addinfourl:
+    headers = Message()
+    headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return addinfourl(io.BytesIO(body), headers, URL)
+
+
 def fake_urlopen(monkeypatch: pytest.MonkeyPatch, reply: Any) -> list[urllib.request.Request]:
-    """Make `urlopen` return `reply` as JSON, or raise it if it is an exception."""
+    """Make `urlopen` reply with `reply` (see `respond`) to every request."""
     calls: list[urllib.request.Request] = []
 
-    def urlopen(request: urllib.request.Request) -> io.BytesIO:
+    def urlopen(request: urllib.request.Request) -> addinfourl:
         calls.append(request)
-        if isinstance(reply, Exception):
-            raise reply
-        return io.BytesIO(json.dumps(reply).encode())
+        return respond(reply)
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     return calls
@@ -133,15 +148,12 @@ TWO_VIDEOS = {
 def fake_api(
     monkeypatch: pytest.MonkeyPatch, replies: dict[str, Any]
 ) -> list[urllib.request.Request]:
-    """Like `fake_urlopen`, but the reply (or exception) is picked by request path."""
+    """Like `fake_urlopen`, but the reply is picked by request path."""
     calls: list[urllib.request.Request] = []
 
-    def urlopen(request: urllib.request.Request) -> io.BytesIO:
+    def urlopen(request: urllib.request.Request) -> addinfourl:
         calls.append(request)
-        reply = replies[urllib.parse.urlparse(request.full_url).path]
-        if isinstance(reply, Exception):
-            raise reply
-        return io.BytesIO(json.dumps(reply).encode())
+        return respond(replies[urllib.parse.urlparse(request.full_url).path])
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     return calls
@@ -168,7 +180,7 @@ def test_video_summary(monkeypatch: pytest.MonkeyPatch) -> None:
     app = click(load(VIDEO_URL), "Generate summary")
 
     assert not app.exception and not app.error
-    assert [t.label for t in app.tabs] == ["Summary", "Quiz", "Flashcards"]
+    assert [t.label for t in app.tabs] == ["Summary", "Quiz", "Flashcards", "Export"]
     assert json.loads(calls[-1].data) == {"url": VIDEO_URL}
     text = markdown(app)
     assert "All about intros." in text
