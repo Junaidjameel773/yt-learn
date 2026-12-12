@@ -3,6 +3,7 @@
 import io
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -99,3 +100,136 @@ def test_error_clears_previous_videos(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_urlopen(monkeypatch, http_error(404, b'{"detail": "gone"}'))
     app.button[0].click().run()
     assert app.error and not app.subheader
+
+
+VIDEO_URL = "https://youtu.be/abc"
+SUMMARY = {
+    "overview": "All about intros.",
+    "key_points": ["Point one", "Point two"],
+    "sections": [{"title": "Start", "start": 0.0}, {"title": "Deep dive", "start": 75.5}],
+}
+PLAYLIST_SUMMARY = {
+    "overview": "A short course.",
+    "themes": ["Basics"],
+    "videos": [
+        {"video_id": "abc", "title": "Intro", "one_liner": "Starts here."},
+        {"video_id": "def", "title": "Part 2", "one_liner": "Goes on."},
+    ],
+    "learning_order": ["def", "abc"],
+}
+QUIZ = {
+    "questions": [
+        {"question": "Q1?", "options": ["A", "B"], "answer": 1, "explanation": "B is right."},
+        {"question": "Q2?", "options": ["C", "D"], "answer": 0, "explanation": "C is right."},
+    ]
+}
+CARDS = [{"front": "What is X?", "back": "X is Y.", "video_id": "abc", "start": 42.0}]
+ONE_VIDEO = {"videos": [{"video_id": "abc", "title": "Intro"}]}
+TWO_VIDEOS = {
+    "videos": [{"video_id": "abc", "title": "Intro"}, {"video_id": "def", "title": "Part 2"}]
+}
+
+
+def fake_api(
+    monkeypatch: pytest.MonkeyPatch, replies: dict[str, Any]
+) -> list[urllib.request.Request]:
+    """Like `fake_urlopen`, but the reply (or exception) is picked by request path."""
+    calls: list[urllib.request.Request] = []
+
+    def urlopen(request: urllib.request.Request) -> io.BytesIO:
+        calls.append(request)
+        reply = replies[urllib.parse.urlparse(request.full_url).path]
+        if isinstance(reply, Exception):
+            raise reply
+        return io.BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    return calls
+
+
+def click(app: AppTest, label: str) -> AppTest:
+    return next(b for b in app.button if b.label == label).click().run()
+
+
+def markdown(app: AppTest) -> str:
+    return "\n".join(m.value for m in app.markdown)
+
+
+def scores(app: AppTest) -> list[str]:
+    return [s.value for s in app.subheader if s.value.startswith("Score")]
+
+
+def test_no_tabs_before_videos_load() -> None:
+    assert not AppTest.from_file(APP).run().tabs
+
+
+def test_video_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, "/summaries": SUMMARY})
+    app = click(load(VIDEO_URL), "Generate summary")
+
+    assert not app.exception and not app.error
+    assert [t.label for t in app.tabs] == ["Summary", "Quiz", "Flashcards"]
+    assert json.loads(calls[-1].data) == {"url": VIDEO_URL}
+    text = markdown(app)
+    assert "All about intros." in text
+    assert "- Point one\n- Point two" in text
+    assert "- [1:15](https://youtu.be/abc?t=75) Deep dive" in text
+
+
+def test_playlist_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_api(monkeypatch, {"/videos/resolve": TWO_VIDEOS, "/summaries": PLAYLIST_SUMMARY})
+    text = markdown(click(load(), "Generate summary"))
+    assert "- Basics" in text
+    assert "- **Part 2**: Goes on." in text
+    assert "1. Part 2\n1. Intro" in text
+
+
+def test_quiz_score_and_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, "/quizzes": QUIZ})
+    app = click(load(VIDEO_URL), "Generate quiz")
+    assert calls[-1].full_url.endswith("/quizzes")
+    assert not scores(app) and not app.caption
+
+    app.radio(key="answer_1").set_value(1)
+    app.radio(key="answer_2").set_value(1)
+    app = click(app.run(), "Check answers")
+
+    assert scores(app) == ["Score: 1/2"]
+    captions = [c.value for c in app.caption]
+    assert "Correct. B is right." in captions
+    assert "Wrong. Answer: C. C is right." in captions
+    assert app.radio(key="answer_1").disabled
+
+    app = click(app, "Try again")
+    assert app.radio(key="answer_1").value is None
+    assert not scores(app)
+
+
+def test_unanswered_question_counts_as_wrong(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, "/quizzes": QUIZ})
+    app = click(click(load(VIDEO_URL), "Generate quiz"), "Check answers")
+    assert scores(app) == ["Score: 0/2"]
+
+
+def test_flashcards(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, "/flashcards": CARDS})
+    app = click(load(VIDEO_URL), "Generate flashcards")
+    assert [e.label for e in app.expander] == ["What is X?"]
+    assert "X is Y.\n\n[0:42](https://youtu.be/abc?t=42)" in markdown(app)
+
+
+def test_results_kept_until_new_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    replies = {"/videos/resolve": ONE_VIDEO, "/summaries": SUMMARY, "/flashcards": CARDS}
+    fake_api(monkeypatch, replies)
+    app = click(click(load(VIDEO_URL), "Generate summary"), "Generate flashcards")
+    assert "All about intros." in markdown(app) and app.expander
+
+    app = click(app, "Load videos")
+    assert "All about intros." not in markdown(app) and not app.expander
+
+
+def test_generation_error_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    error = http_error(503, b'{"detail": "GEMINI_API_KEY is not set"}')
+    fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, "/summaries": error})
+    app = click(load(VIDEO_URL), "Generate summary")
+    assert app.error[0].value == "API error 503: GEMINI_API_KEY is not set"
