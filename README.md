@@ -34,7 +34,7 @@ or call the API directly from your own scripts.
 | Markdown export | Notes, summaries, flashcards, and quizzes as one Markdown file with timestamp links | Available |
 | Anki export | Flashcards as an importable `.apkg` deck; re-imports update instead of duplicating | Available |
 | Pluggable LLM providers | Switch between Gemini and OpenAI via configuration | Available |
-| Streamlit UI | Browser UI for the full workflow (URL input and video list so far) | In progress |
+| Streamlit UI | Browser UI: URL input, video list, summary, interactive quiz, and flashcards | In progress |
 
 ## Architecture
 
@@ -74,8 +74,11 @@ To use the browser UI, keep the API running and start Streamlit in a second term
 uv run streamlit run ui/app.py
 ```
 
-Paste a video or playlist URL and click **Load videos** to list its videos. The UI talks to the
-API at `API_URL` (default `http://localhost:8000`).
+Paste a video or playlist URL and click **Load videos** to list its videos. Then use the
+**Summary**, **Quiz**, and **Flashcards** tabs to generate study material: answer the quiz and
+click **Check answers** to see your score, and click a flashcard to flip it. Results stay
+until you load another URL. The UI talks to the API at `API_URL` (default
+`http://localhost:8000`).
 
 ## Configuration
 
