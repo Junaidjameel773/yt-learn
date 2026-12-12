@@ -11,6 +11,7 @@ from typing import Any
 from urllib.response import addinfourl
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 APP = str(Path(__file__).parents[1] / "ui" / "app.py")
@@ -245,3 +246,66 @@ def test_generation_error_shown(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, "/summaries": error})
     app = click(load(VIDEO_URL), "Generate summary")
     assert app.error[0].value == "API error 503: GEMINI_API_KEY is not set"
+
+
+def record_downloads(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Record the arguments of every `st.download_button` call (the AppTest proto hides data)."""
+    calls: list[dict[str, Any]] = []
+    original = st.download_button
+
+    def download_button(label: str, data: Any, **kwargs: Any) -> bool:
+        calls.append({"label": label, "data": data, **kwargs})
+        return original(label, data, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", download_button)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("label", "path", "filename", "mime"),
+    [
+        ("Markdown notes", "/exports/markdown", "my-notes.md", "text/markdown"),
+        ("Anki deck", "/exports/anki", "intro.apkg", "application/apkg"),
+    ],
+)
+def test_export_download(
+    monkeypatch: pytest.MonkeyPatch, label: str, path: str, filename: str, mime: str
+) -> None:
+    body = b"PK\x03\x04 binary \xff\x00 file"
+    calls = fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, path: download(body, filename)})
+    downloads = record_downloads(monkeypatch)
+
+    app = load(VIDEO_URL)
+    assert not app.get("download_button")
+    app = click(app, f"Generate {label}")
+
+    assert not app.exception and not app.error
+    assert calls[-1].full_url == f"http://localhost:8000{path}"
+    assert json.loads(calls[-1].data) == {"url": VIDEO_URL}
+    assert [b.label for b in app.get("download_button")] == [f"Download {filename}"]
+    assert downloads[-1]["data"] == body
+    assert downloads[-1]["file_name"] == filename
+    assert downloads[-1]["mime"] == mime
+
+
+def test_export_without_filename_uses_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    reply = addinfourl(io.BytesIO(b"# Notes"), Message(), URL)
+    fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, "/exports/markdown": reply})
+    app = click(load(VIDEO_URL), "Generate Markdown notes")
+    assert [b.label for b in app.get("download_button")] == ["Download Markdown notes"]
+
+
+def test_export_error_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    error = http_error(404, b'{"detail": "No transcript"}')
+    fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, "/exports/anki": error})
+    app = click(load(VIDEO_URL), "Generate Anki deck")
+    assert app.error[0].value == "API error 404: No transcript"
+    assert not app.get("download_button")
+
+
+def test_exports_cleared_on_new_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    reply = download(b"# Notes", "intro.md")
+    fake_api(monkeypatch, {"/videos/resolve": ONE_VIDEO, "/exports/markdown": reply})
+    app = click(load(VIDEO_URL), "Generate Markdown notes")
+    assert app.get("download_button")
+    assert not click(app, "Load videos").get("download_button")
