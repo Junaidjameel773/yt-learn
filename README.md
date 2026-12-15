@@ -81,6 +81,8 @@ tab generates the Markdown notes and Anki deck and offers each as a download. Re
 until you load another URL. The UI talks to the API at `API_URL` (default
 `http://localhost:8000`).
 
+See the [usage guide](docs/usage.md) for a walkthrough of the UI and API with screenshots.
+
 ## Configuration
 
 All settings are read from environment variables (or a `.env` file).
