@@ -83,6 +83,20 @@ until you load another URL. The UI talks to the API at `API_URL` (default
 
 See the [usage guide](docs/usage.md) for a walkthrough of the UI and API with screenshots.
 
+### Docker
+
+With Docker installed, one command runs the API and the UI together:
+
+```bash
+cp .env.example .env   # add your API key
+docker compose up --build
+```
+
+The API is on http://localhost:8000 and the UI on http://localhost:8501. Both containers
+read `.env`; cached transcripts, LLM results, and exports persist in the `data` volume
+(`docker compose down -v` removes it). Compose sets `DATA_DIR` to that volume and points the
+UI's `API_URL` at the `api` container, so those two values in `.env` are ignored in Docker.
+
 ## Configuration
 
 All settings are read from environment variables (or a `.env` file).

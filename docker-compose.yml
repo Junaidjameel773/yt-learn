@@ -1,0 +1,29 @@
+services:
+  api:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /data  # overrides DATA_DIR from .env so data lands in the volume
+    ports:
+      - "8000:8000"
+    volumes:
+      - data:/data
+
+  ui:
+    build: .
+    command: ["streamlit", "run", "ui/app.py", "--server.address", "0.0.0.0",
+              "--server.port", "8501", "--browser.gatherUsageStats", "false"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
+volumes:
+  data:

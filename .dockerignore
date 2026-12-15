@@ -1,0 +1,14 @@
+# Keep secrets, local state, and caches out of the image.
+.env
+.env.*
+.git
+.github
+.claude
+.venv
+data
+docs
+tests
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.coverage
