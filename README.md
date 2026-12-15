@@ -221,6 +221,18 @@ uv run uvicorn yt_learn.api:app --reload  # run the API locally
 uv run streamlit run ui/app.py            # run the UI locally
 ```
 
+### Releasing
+
+The version lives only in `pyproject.toml` (`/health` reads it from the installed package).
+To release, bump it (`uv version 0.4.0`), merge that change, then push a matching tag:
+
+```bash
+git tag v0.4.0 && git push origin v0.4.0
+```
+
+The release workflow checks that the tag matches the `pyproject.toml` version, builds the
+wheel and sdist, and publishes a GitHub release with notes generated from merged PRs.
+
 ## Roadmap
 
 ### v0.1 - Core
