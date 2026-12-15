@@ -1,17 +1,19 @@
 import re
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
+from http import HTTPStatus
 from pathlib import Path as FilePath
 
-from fastapi import FastAPI, HTTPException, Path, Query, Response
+from fastapi import FastAPI, Path, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException
 from yt_dlp.utils import DownloadError
 
 from yt_learn import __version__
 from yt_learn.exports import to_anki, to_markdown
 from yt_learn.flashcards import Flashcard, generate_flashcards
-from yt_learn.llm import LLMConfigError, LLMError
+from yt_learn.llm import LLMConfigError, LLMError, LLMRateLimitError
 from yt_learn.playlists import PlaylistVideo, VideoUnavailable, get_video_info, resolve_playlist
 from yt_learn.quizzes import Difficulty, Quiz, generate_quiz
 from yt_learn.summaries import PlaylistSummary, VideoSummary, summarize_playlist, summarize_video
@@ -19,6 +21,44 @@ from yt_learn.transcripts import Segment, TranscriptUnavailable, fetch_transcrip
 from yt_learn.urls import parse_youtube_url
 
 app = FastAPI(title="yt-learn", version=__version__)
+
+# Every error reply has the shape {"code": "<machine-readable>", "detail": "<message>"}.
+# Domain errors map to a status and code here; the most specific class wins.
+ERRORS: dict[type[Exception], tuple[int, str]] = {
+    VideoUnavailable: (404, "video_unavailable"),
+    DownloadError: (404, "video_unavailable"),
+    TranscriptUnavailable: (404, "transcript_unavailable"),
+    ValueError: (422, "invalid_request"),  # invalid URL, empty transcript, or empty playlist
+    LLMError: (502, "llm_error"),
+    LLMConfigError: (503, "llm_not_configured"),
+    LLMRateLimitError: (429, "rate_limited"),
+}
+
+
+def _error(status: int, code: str, detail: str) -> JSONResponse:
+    return JSONResponse({"code": code, "detail": detail}, status_code=status)
+
+
+def _domain_error(request: Request, exc: Exception) -> JSONResponse:
+    status, code = next(ERRORS[cls] for cls in type(exc).__mro__ if cls in ERRORS)
+    return _error(status, code, str(exc))
+
+
+for _cls in ERRORS:
+    app.add_exception_handler(_cls, _domain_error)
+
+
+@app.exception_handler(RequestValidationError)
+def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    messages = [f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in exc.errors()]
+    return _error(422, "invalid_request", "; ".join(messages))
+
+
+@app.exception_handler(HTTPException)
+def _http_error(request: Request, exc: HTTPException) -> JSONResponse:
+    """Unknown routes, wrong methods, and the like: code is the status name, e.g. not_found."""
+    code = HTTPStatus(exc.status_code).phrase.lower().replace(" ", "_")
+    return _error(exc.status_code, code, str(exc.detail))
 
 
 class ResolveRequest(BaseModel):
@@ -68,18 +108,8 @@ def health() -> dict[str, str]:
 @app.post("/videos/resolve")
 def resolve_videos(request: ResolveRequest) -> ResolveResponse:
     """Resolve a video or playlist URL to its videos. A `list=` parameter wins over a video."""
-    try:
-        ref = parse_youtube_url(request.url)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    try:
-        if ref.playlist_id:
-            found = resolve_playlist(ref.playlist_id)
-        else:
-            found = [get_video_info(ref.video_id)]
-    except (VideoUnavailable, DownloadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    ref = parse_youtube_url(request.url)
+    found = resolve_playlist(ref.playlist_id) if ref.playlist_id else [get_video_info(ref.video_id)]
     return ResolveResponse(videos=[Video(video_id=v.video_id, title=v.title) for v in found])
 
 
@@ -89,26 +119,8 @@ def get_transcript(
     lang: str | None = Query(default=None, min_length=1),
 ) -> TranscriptResponse:
     """Return the cached or freshly fetched transcript. `lang` overrides the default languages."""
-    try:
-        segments = fetch_transcript(video_id, [lang] if lang else None)
-    except TranscriptUnavailable as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    segments = fetch_transcript(video_id, [lang] if lang else None)
     return TranscriptResponse(video_id=video_id, segments=segments)
-
-
-@contextmanager
-def _generation_errors() -> Iterator[None]:
-    """Turn URL, YouTube, transcript, and LLM failures into HTTP errors."""
-    try:
-        yield
-    except LLMConfigError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except LLMError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except (VideoUnavailable, DownloadError, TranscriptUnavailable) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:  # invalid URL, empty transcript, or empty playlist
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _video_summaries(
@@ -130,29 +142,26 @@ def _video_summaries(
 @app.post("/summaries")
 def create_summary(request: GenerateRequest) -> VideoSummary | PlaylistSummary:
     """Summarize a video, or combine a playlist's videos into a course-level summary."""
-    with _generation_errors():
-        playlist, summaries = _video_summaries(request)
-        if playlist is None:
-            return summaries[0][1]
-        return summarize_playlist(
-            [(video, summary) for video, (_, summary) in zip(playlist, summaries, strict=True)]
-        )
+    playlist, summaries = _video_summaries(request)
+    if playlist is None:
+        return summaries[0][1]
+    return summarize_playlist(
+        [(video, summary) for video, (_, summary) in zip(playlist, summaries, strict=True)]
+    )
 
 
 @app.post("/quizzes")
 def create_quiz(request: QuizRequest) -> Quiz:
     """Generate a multiple-choice quiz covering a video or every video in a playlist."""
-    with _generation_errors():
-        _, summaries = _video_summaries(request)
-        return generate_quiz([s for _, s in summaries], request.count, request.difficulty)
+    _, summaries = _video_summaries(request)
+    return generate_quiz([s for _, s in summaries], request.count, request.difficulty)
 
 
 @app.post("/flashcards")
 def create_flashcards(request: FlashcardRequest) -> list[Flashcard]:
     """Generate flashcards for a video or every video in a playlist."""
-    with _generation_errors():
-        _, summaries = _video_summaries(request)
-        return generate_flashcards(summaries, request.count)
+    _, summaries = _video_summaries(request)
+    return generate_flashcards(summaries, request.count)
 
 
 def _export_source(
@@ -186,20 +195,18 @@ def _download(content: bytes | str, media_type: str, title: str, suffix: str) ->
 @app.post("/exports/markdown", response_class=Response)
 def export_markdown(request: ExportRequest) -> Response:
     """Download summaries, flashcards, and a quiz for a video or playlist as one Markdown file."""
-    with _generation_errors():
-        playlist_id, title, videos = _export_source(request)
-        course = summarize_playlist(videos) if playlist_id else None
-        quiz = generate_quiz([s for _, s in videos], request.quiz_count, request.difficulty)
-        cards = generate_flashcards([(v.video_id, s) for v, s in videos], request.card_count)
+    playlist_id, title, videos = _export_source(request)
+    course = summarize_playlist(videos) if playlist_id else None
+    quiz = generate_quiz([s for _, s in videos], request.quiz_count, request.difficulty)
+    cards = generate_flashcards([(v.video_id, s) for v, s in videos], request.card_count)
     return _download(to_markdown(title, videos, quiz, cards, course), "text/markdown", title, ".md")
 
 
 @app.post("/exports/anki", response_class=Response)
 def export_anki(request: ExportRequest) -> Response:
     """Download flashcards for a video or playlist as an Anki `.apkg` deck."""
-    with _generation_errors():
-        playlist_id, title, videos = _export_source(request)
-        cards = generate_flashcards([(v.video_id, s) for v, s in videos], request.card_count)
+    playlist_id, title, videos = _export_source(request)
+    cards = generate_flashcards([(v.video_id, s) for v, s in videos], request.card_count)
     source_id = playlist_id or videos[0][0].video_id
     with tempfile.TemporaryDirectory() as tmp:
         deck = to_anki(title, source_id, cards, FilePath(tmp) / "deck.apkg").read_bytes()

@@ -9,6 +9,7 @@ from conftest import FakeLLM
 from test_exports import _read_apkg
 from yt_learn import __version__, api, summaries
 from yt_learn.api import app
+from yt_learn.llm import LLMConfigError, LLMError, LLMRateLimitError
 from yt_learn.playlists import PlaylistVideo, VideoInfo, VideoUnavailable
 from yt_learn.quizzes import Question, Quiz
 from yt_learn.summaries import (
@@ -406,3 +407,64 @@ def test_export_unavailable_video_is_404(fake_llm: FakeLLM, path: str, monkeypat
 def test_invalid_export_request_is_422(fake_llm: FakeLLM, path: str, body: dict) -> None:
     assert client.post(path, json=body).status_code == 422
     assert fake_llm.prompts == []
+
+
+@pytest.mark.parametrize(
+    "error, status, code",
+    [
+        (VideoUnavailable(VID, "Private video"), 404, "video_unavailable"),
+        (DownloadError("Video unavailable"), 404, "video_unavailable"),
+        (TranscriptUnavailable(VID, "NoTranscriptFound"), 404, "transcript_unavailable"),
+        (ValueError("Transcript is empty"), 422, "invalid_request"),
+        (LLMConfigError("GEMINI_API_KEY is not set"), 503, "llm_not_configured"),
+        (LLMRateLimitError("gemini rate limit still hit"), 429, "rate_limited"),
+        (LLMError("gemini request failed: 500"), 502, "llm_error"),
+    ],
+)
+@pytest.mark.parametrize("path", ["/summaries", "/quizzes", "/flashcards", "/exports/anki"])
+def test_domain_errors_share_one_shape(
+    path: str, error: Exception, status: int, code: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(api, "summarize_video", fail)
+    monkeypatch.setattr(api, "get_video_info", lambda video_id: VideoInfo(VID, "T", "C", 1, None))
+
+    response = client.post(path, json={"url": f"https://youtu.be/{VID}"})
+
+    assert response.status_code == status
+    assert response.json() == {"code": code, "detail": str(error)}
+
+
+def test_transcript_error_shape(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(video_id: str, languages: list[str] | None = None) -> list[Segment]:
+        raise TranscriptUnavailable(video_id, "NoTranscriptFound")
+
+    monkeypatch.setattr(api, "fetch_transcript", fail)
+    response = client.get(f"/videos/{VID}/transcript")
+    assert response.status_code == 404
+    assert response.json()["code"] == "transcript_unavailable"
+
+
+def test_invalid_url_error_shape() -> None:
+    response = client.post("/videos/resolve", json={"url": "https://example.com/x"})
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_request"
+    assert "Not a YouTube URL" in response.json()["detail"]
+
+
+def test_request_validation_error_shape() -> None:
+    response = client.post("/quizzes", json={"count": 0})
+    assert response.status_code == 422
+    body = response.json()
+    assert body["code"] == "invalid_request"
+    assert "body.url: Field required" in body["detail"]
+    assert "body.count: Input should be greater than or equal to 1" in body["detail"]
+
+
+def test_unknown_route_and_method_error_shape() -> None:
+    assert client.get("/nope").json() == {"code": "not_found", "detail": "Not Found"}
+    response = client.get("/summaries")
+    assert response.status_code == 405
+    assert response.json() == {"code": "method_not_allowed", "detail": "Method Not Allowed"}

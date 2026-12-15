@@ -1,7 +1,9 @@
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import openai
 import pytest
+from google.genai import errors as genai_errors
 from pydantic import BaseModel
 
 from yt_learn import llm
@@ -83,7 +85,7 @@ def test_empty_response_raises(client: MagicMock) -> None:
 
 def test_openai_selected_by_provider(openai_client: MagicMock, client: MagicMock) -> None:
     assert llm.generate("Say hello") == "hello"
-    openai_client.client_cls.assert_called_once_with(api_key="openai-key")
+    openai_client.client_cls.assert_called_once_with(api_key="openai-key", max_retries=0)
     openai_client.chat.completions.parse.assert_called_once_with(
         model=llm.OPENAI_DEFAULT_MODEL, messages=[{"role": "user", "content": "Say hello"}]
     )
@@ -118,3 +120,62 @@ def test_openai_empty_response_raises(openai_client: MagicMock) -> None:
     openai_client.chat.completions.parse.return_value.choices[0].message.content = None
     with pytest.raises(llm.LLMError, match="openai returned an empty response"):
         llm.generate("hi")
+
+
+def gemini_error(code: int) -> genai_errors.APIError:
+    cls = genai_errors.ClientError if code < 500 else genai_errors.ServerError
+    return cls(code, {"error": {"code": code, "message": "nope", "status": "X"}})
+
+
+def openai_rate_limit() -> openai.RateLimitError:
+    response = MagicMock(status_code=429)
+    return openai.RateLimitError("Too many requests", response=response, body=None)
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record backoff delays instead of sleeping."""
+    delays: list[float] = []
+    monkeypatch.setattr(llm.time, "sleep", delays.append)
+    return delays
+
+
+def test_gemini_rate_limit_retried_with_backoff(client: MagicMock, sleeps: list[float]) -> None:
+    reply = MagicMock(text="hello")
+    client.models.generate_content.side_effect = [gemini_error(429), gemini_error(429), reply]
+    assert llm.generate("hi") == "hello"
+    assert sleeps == [1, 2]
+
+
+def test_openai_rate_limit_retried(openai_client: MagicMock, sleeps: list[float]) -> None:
+    reply = MagicMock()
+    reply.choices[0].message.content = "hello"
+    openai_client.chat.completions.parse.side_effect = [openai_rate_limit(), reply]
+    assert llm.generate("hi") == "hello"
+    assert sleeps == [1]
+
+
+def test_rate_limit_gives_up_after_bounded_retries(client: MagicMock, sleeps: list[float]) -> None:
+    client.models.generate_content.side_effect = gemini_error(429)
+    with pytest.raises(llm.LLMRateLimitError, match="after 4 retries"):
+        llm.generate("hi")
+    assert sleeps == list(llm.RETRY_DELAYS)
+    assert client.models.generate_content.call_count == len(llm.RETRY_DELAYS) + 1
+
+
+@pytest.mark.parametrize("code", [400, 500])
+def test_other_gemini_errors_not_retried(client: MagicMock, sleeps: list[float], code: int) -> None:
+    client.models.generate_content.side_effect = gemini_error(code)
+    with pytest.raises(llm.LLMError, match="gemini request failed") as exc_info:
+        llm.generate("hi")
+    assert not isinstance(exc_info.value, llm.LLMRateLimitError)
+    assert sleeps == []
+
+
+def test_openai_connection_error_wrapped(openai_client: MagicMock, sleeps: list[float]) -> None:
+    openai_client.chat.completions.parse.side_effect = openai.APIConnectionError(
+        request=MagicMock()
+    )
+    with pytest.raises(llm.LLMError, match="openai request failed: Connection error"):
+        llm.generate("hi")
+    assert sleeps == []
