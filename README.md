@@ -94,7 +94,8 @@ docker compose up --build
 
 The API is on http://localhost:8000 and the UI on http://localhost:8501. Both containers
 read `.env`; cached transcripts, LLM results, and exports persist in the `data` volume
-(`docker compose down -v` removes it).
+(`docker compose down -v` removes it). Compose sets `DATA_DIR` to that volume and points the
+UI's `API_URL` at the `api` container, so those two values in `.env` are ignored in Docker.
 
 ## Configuration
 
