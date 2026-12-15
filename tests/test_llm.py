@@ -83,7 +83,7 @@ def test_empty_response_raises(client: MagicMock) -> None:
 
 def test_openai_selected_by_provider(openai_client: MagicMock, client: MagicMock) -> None:
     assert llm.generate("Say hello") == "hello"
-    openai_client.client_cls.assert_called_once_with(api_key="openai-key")
+    openai_client.client_cls.assert_called_once_with(api_key="openai-key", max_retries=0)
     openai_client.chat.completions.parse.assert_called_once_with(
         model=llm.OPENAI_DEFAULT_MODEL, messages=[{"role": "user", "content": "Say hello"}]
     )

@@ -159,8 +159,22 @@ curl -X POST http://localhost:8000/flashcards \
 A playlist URL to `/summaries` returns a course-level summary (`overview`, `themes`, one
 `videos` entry per video, and a suggested `learning_order` of video IDs). Quizzes accept
 `count` 1-50 (default 5) and `difficulty` `easy`, `medium` (default), or `hard`; flashcards
-accept `count` 1-100 (default 10). A missing API key returns `503`, a video without a
-transcript returns `404`, and an unusable LLM reply returns `502`.
+accept `count` 1-100 (default 10).
+
+Every error reply has the same JSON shape, a machine-readable `code` and a readable `detail`:
+
+```json
+{"code": "transcript_unavailable", "detail": "No transcript available for video dQw4w9WgXcQ: NoTranscriptFound"}
+```
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `video_unavailable` | Video or playlist is private, deleted, or missing |
+| `404` | `transcript_unavailable` | No transcript in the requested language |
+| `422` | `invalid_request` | Invalid URL, empty transcript or playlist, or invalid request body |
+| `429` | `rate_limited` | The LLM provider is still rate-limiting after 4 retries (1, 2, 4, 8 s backoff) |
+| `502` | `llm_error` | The LLM provider failed or returned an unusable reply |
+| `503` | `llm_not_configured` | No API key for the selected LLM provider |
 
 The export endpoints take the same `url` and `lang`, plus an optional `title`, `card_count`
 (default 10), and for Markdown `quiz_count` (default 5) and `difficulty`. They return a file

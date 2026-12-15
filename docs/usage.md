@@ -178,9 +178,5 @@ curl -OJ -X POST http://localhost:8000/exports/markdown \
 | `card_count` | exports | 1-100, default 10 |
 | `quiz_count` | `/exports/markdown` | 1-50, default 5 |
 
-| Status | Meaning |
-| --- | --- |
-| `404` | Video or playlist is private, deleted, or missing, or has no transcript in the requested language |
-| `422` | Invalid URL or request body |
-| `502` | The LLM returned an unusable reply |
-| `503` | No API key configured for the selected LLM provider |
+Errors come back as `{"code": "...", "detail": "..."}`; see the
+[error table in the README](../README.md#api) for every status and code.
