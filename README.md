@@ -7,7 +7,9 @@
 [![CI](https://github.com/Junaidjameel773/yt-learn/actions/workflows/ci.yml/badge.svg)](https://github.com/Junaidjameel773/yt-learn/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/status-active%20development-orange.svg)](#roadmap)
+[![Release](https://img.shields.io/github/v/release/Junaidjameel773/yt-learn)](https://github.com/Junaidjameel773/yt-learn/releases)
+
+<img src="docs/images/playlist-summary.png" alt="yt-learn UI showing a course summary of a three-video playlist" width="480">
 
 </div>
 
@@ -26,7 +28,7 @@ or call the API directly from your own scripts.
 | Feature | Description | Status |
 | --- | --- | --- |
 | Video and playlist input | Accept a video or playlist URL and resolve all video IDs | Available |
-| Transcript fetching | Download and cache transcripts, with language selection | In progress |
+| Transcript fetching | Download and cache transcripts, with language selection | Available |
 | Video summaries | Concise summary and key points per video | Available |
 | Playlist summaries | Combined course-level summary across a whole playlist | Available |
 | Quiz generation | Multiple-choice questions with answers and explanations | Available |
@@ -133,7 +135,7 @@ Example:
 
 ```bash
 curl http://localhost:8000/health
-# {"status":"ok","version":"0.0.1"}
+# {"status":"ok","version":"0.4.0"}
 
 curl -X POST http://localhost:8000/videos/resolve \
   -H 'Content-Type: application/json' \
