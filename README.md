@@ -221,6 +221,8 @@ uv run uvicorn yt_learn.api:app --reload  # run the API locally
 uv run streamlit run ui/app.py            # run the UI locally
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the pull request rules.
+
 ### Releasing
 
 The version lives only in `pyproject.toml` (`/health` reads it from the installed package).
