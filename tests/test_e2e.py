@@ -113,7 +113,9 @@ def test_playlist_url_to_markdown_and_anki_files(
 
     assert fake_llm.replies == []
     assert len(fake_llm.prompts) == 6  # 3 summaries, course, quiz, cards: no repeat calls
-    assert transcript_api.return_value.fetch.call_count == 3  # once per video, then cached
+    # Once per available video, then cached; skipped playlist entries are never fetched.
+    fetched_ids = [c.args[0] for c in transcript_api.return_value.fetch.call_args_list]
+    assert fetched_ids == [INTRO, PART2, OUTRO]
 
     out = tmp_path / "out"
     out.mkdir()
