@@ -33,3 +33,13 @@ def test_contributing_guide_and_templates_state_the_pr_rules():
     for name in ["bug_report.md", "feature_request.md"]:
         template = (ROOT / ".github" / "ISSUE_TEMPLATE" / name).read_text(encoding="utf-8")
         assert template.startswith("---\nname: "), f"{name} needs front matter"
+
+
+def test_readme_is_release_ready():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for status in ["| Planned |", "| In progress |"]:
+        assert status not in readme, f"a feature or endpoint is still marked {status}"
+    images = re.findall(r'<img src="([^"]+)"', readme.split("## Overview")[0])
+    assert images, "expected a screenshot above the Overview"
+    assert all((ROOT / image).exists() for image in images)
+    assert "docker compose up --build" in readme
