@@ -90,7 +90,7 @@ Check the service, resolve the video, and read its transcript:
 
 ```bash
 curl http://localhost:8000/health
-# {"status":"ok","version":"0.0.1"}
+# {"status":"ok","version":"0.4.0"}
 
 curl -X POST http://localhost:8000/videos/resolve \
   -H 'Content-Type: application/json' \
