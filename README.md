@@ -219,6 +219,7 @@ uv run pytest --cov=yt_learn # run tests with coverage (CI fails below 80%)
 uv run ruff check .          # lint
 uv run ruff format .         # format
 uv run ruff format --check . # verify formatting (as in CI)
+uvx pre-commit install       # run ruff on every commit (see .pre-commit-config.yaml)
 uv run uvicorn yt_learn.api:app --reload  # run the API locally
 uv run streamlit run ui/app.py            # run the UI locally
 ```
